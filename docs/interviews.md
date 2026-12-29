@@ -8,3 +8,9 @@
 - How many had a problem:
 - How many would use the link:
 - Most common reason for saying no:
+
+## Person 1
+1. Shared or edited without agreement:
+2. What they did:
+3. Would open the link, and why:
+4. What matters most:
