@@ -19,3 +19,13 @@ Experiment: ORB with a block check found 20/20 for all four edits, but gave 14 f
 
 pip install -r requirements.txt
 uvicorn main:app --reload --app-dir backend
+
+## What works
+Images only: register, private consent links, group consent, withdrawal, and a block on registering a matching image twice.
+
+## Limits
+- Cropped or rotated copies are often missed.
+- Different images can sometimes match.
+- Edited copies may get past the duplicate block.
+- Whoever registers first is trusted and sees every link, so identity is not proven.
+- Runs locally only.

@@ -1,5 +1,6 @@
 import hashlib, secrets, sqlite3
 from fastapi import FastAPI, Form, HTTPException, UploadFile
+from fastapi.responses import HTMLResponse
 from matcher import fingerprint, distance
 
 app = FastAPI()
@@ -33,15 +34,20 @@ def permissions(con, file_id):
 @app.post("/register")
 def register(file: UploadFile, people: int = Form(1, ge=1, le=20)):
     h = read_hash(file)
-    tokens = [secrets.token_urlsafe(16) for _ in range(people)]
     con = db()
+    for (saved,) in con.execute("SELECT hash FROM files"):
+        if distance(h, saved) <= THRESHOLD:
+            con.close()
+            raise HTTPException(409, "This image is already registered")
+    tokens = [secrets.token_urlsafe(16) for _ in range(people)]
     with con:
         file_id = con.execute("INSERT INTO files (name, hash) VALUES (?, ?)",
                               (file.filename, h)).lastrowid
         con.executemany("INSERT INTO people (token, file_id) VALUES (?, ?)",
                         [(digest(t), file_id) for t in tokens])
     con.close()
-    return {"id": file_id, "tokens": tokens}
+    links = [f"http://127.0.0.1:8000/my#{t}" for t in tokens]
+    return {"id": file_id, "tokens": tokens, "links": links}
 
 @app.post("/consent")
 def consent(token: str = Form(), view: bool = Form(False),
@@ -70,3 +76,59 @@ def check(file: UploadFile):
                             "allowed": permissions(con, file_id)})
     con.close()
     return {"matches": sorted(matches, key=lambda m: m["distance"])}
+
+PAGE = """<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProofPrint consent</title>
+<body style="font-family:sans-serif;max-width:420px;margin:40px auto;padding:0 16px">
+<h2>Your consent</h2>
+<p id="file"></p>
+<form id="form">
+<p><label><input type="checkbox" name="view"> View</label></p>
+<p><label><input type="checkbox" name="repost"> Repost</label></p>
+<p><label><input type="checkbox" name="ai_edit"> AI editing</label></p>
+<p><label><input type="checkbox" name="ai_training"> AI training</label></p>
+<button>Save my choices</button>
+</form>
+<p id="msg"></p>
+<script>
+const form = document.getElementById("form");
+const msg = document.getElementById("msg");
+const token = location.hash.slice(1);
+window.onhashchange = () => location.reload();
+
+function send(url, data) {
+  data.append("token", token);
+  return fetch(url, {method: "POST", body: data});
+}
+
+send("/me", new FormData()).then(async r => {
+  if (!r.ok) { form.hidden = true; msg.textContent = "This link is not valid."; return; }
+  const me = await r.json();
+  document.getElementById("file").textContent = "File: " + me.name;
+  for (const [name, on] of Object.entries(me.choices)) form.elements[name].checked = on;
+});
+
+form.onsubmit = async e => {
+  e.preventDefault();
+  const r = await send("/consent", new FormData(form));
+  msg.textContent = r.ok ? "Saved." : "Could not save.";
+};
+</script>"""
+
+@app.get("/my", response_class=HTMLResponse)
+def my_page():
+    return PAGE
+
+@app.post("/me")
+def me(token: str = Form()):
+    con = db()
+    row = con.execute(
+        "SELECT f.name, p.view, p.repost, p.ai_edit, p.ai_training "
+        "FROM people p JOIN files f ON f.id = p.file_id WHERE p.token = ?",
+        (digest(token),)).fetchone()
+    con.close()
+    if row is None:
+        raise HTTPException(404, "Unknown link")
+    return {"name": row[0],
+            "choices": {p: bool(v) for p, v in zip(PERMS, row[1:])}}
