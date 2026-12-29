@@ -13,6 +13,8 @@ Records consent for files and finds copies of them. Early prototype: images only
 
 False matches: 2 of 190 pairs.
 
+Experiment: ORB with a block check found 20/20 for all four edits, but gave 14 false matches in 190 pairs, so it is not used yet.
+
 ## Run it
 
 pip install -r requirements.txt
