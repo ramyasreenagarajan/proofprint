@@ -221,18 +221,34 @@ def home():
 
 import json
 from text_matcher import pieces
+def extract_text(name, data):
+    name = name.lower()
+    if name.endswith(".txt"):
+        return data.decode("utf-8-sig")
+    if name.endswith(".pdf"):
+        from io import BytesIO
+        from pypdf import PdfReader
+        reader = PdfReader(BytesIO(data))
+        return "\n".join(page.extract_text() or "" for page in reader.pages)
+    if name.endswith(".docx"):
+        from io import BytesIO
+        from docx import Document
+        return "\n".join(p.text for p in Document(BytesIO(data)).paragraphs)
+    raise HTTPException(400, "Use a .txt, .pdf or .docx file")
 
 def read_pieces(file):
-    data = file.file.read(1_000_001)
-    if len(data) > 1_000_000:
-        raise HTTPException(413, "File must be under 1 MB")
+    data = file.file.read(10_000_001)
+    if len(data) > 10_000_000:
+        raise HTTPException(413, "File must be under 10 MB")
     try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise HTTPException(400, "Save the file as UTF-8 text")
+        text = extract_text(file.filename, data)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(400, "Could not read this file")
     found = {digest(p) for p in pieces(text)}
     if not found:
-        raise HTTPException(400, "Need at least five words")
+        raise HTTPException(400, "No readable text found (scanned PDF?)")
     return found
 
 def docs_db():
