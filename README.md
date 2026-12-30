@@ -30,3 +30,5 @@ Images only: register, private consent links, group consent, withdrawal, and a b
 - Whoever registers first is trusted and sees every link, so identity is not proven.
 - Runs locally only.
 - Consent history detects simple edits, but not removal of the newest entries or a full rebuild by someone with database access.
+- Documents: .txt only. Rewritten or translated text is not detected.
+- Common phrases in stored documents could be guessed by someone with database access.

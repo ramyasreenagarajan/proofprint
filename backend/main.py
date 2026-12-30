@@ -36,7 +36,7 @@ def permissions(con, file_id):
 def register(file: UploadFile, people: int = Form(1, ge=1, le=20)):
     h = read_hash(file)
     con = db()
-    for (saved,) in con.execute("SELECT hash FROM files"):
+    for (saved,) in con.execute("SELECT hash FROM files WHERE hash IS NOT NULL"):
         if distance(h, saved) <= THRESHOLD:
             con.close()
             raise HTTPException(409, "This image is already registered")
@@ -81,7 +81,7 @@ def check(file: UploadFile):
     h = read_hash(file)
     con = db()
     matches = []
-    for file_id, name, saved in con.execute("SELECT id, name, hash FROM files"):
+    for file_id, name, saved in con.execute("SELECT id, name, hash FROM files WHERE hash IS NOT NULL"):
         d = distance(h, saved)
         if d <= THRESHOLD:
             matches.append({"id": file_id, "name": name, "distance": d,
@@ -218,3 +218,61 @@ handle("check", "/check", "result", (box, data) => {
 @app.get("/", response_class=HTMLResponse)
 def home():
     return HOME
+
+import json
+from text_matcher import pieces
+
+def read_pieces(file):
+    data = file.file.read(1_000_001)
+    if len(data) > 1_000_000:
+        raise HTTPException(413, "File must be under 1 MB")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(400, "Save the file as UTF-8 text")
+    found = {digest(p) for p in pieces(text)}
+    if not found:
+        raise HTTPException(400, "Need at least five words")
+    return found
+
+def docs_db():
+    con = db()
+    con.execute("CREATE TABLE IF NOT EXISTS documents "
+                "(file_id INTEGER PRIMARY KEY, pieces TEXT)")
+    return con
+
+@app.post("/register-doc")
+def register_doc(file: UploadFile, people: int = Form(1, ge=1, le=20)):
+    found = read_pieces(file)
+    con = docs_db()
+    for (saved,) in con.execute("SELECT pieces FROM documents"):
+        if len(found & set(json.loads(saved))) / len(found) >= 0.5:
+            con.close()
+            raise HTTPException(409, "This text is already registered")
+    tokens = [secrets.token_urlsafe(16) for _ in range(people)]
+    with con:
+        file_id = con.execute("INSERT INTO files (name) VALUES (?)",
+                              (file.filename,)).lastrowid
+        con.execute("INSERT INTO documents VALUES (?, ?)",
+                    (file_id, json.dumps(sorted(found))))
+        con.executemany("INSERT INTO people (token, file_id) VALUES (?, ?)",
+                        [(digest(t), file_id) for t in tokens])
+    con.close()
+    links = [f"http://127.0.0.1:8000/my#{t}" for t in tokens]
+    return {"id": file_id, "links": links}
+
+@app.post("/check-doc")
+def check_doc(file: UploadFile):
+    found = read_pieces(file)
+    con = docs_db()
+    matches = []
+    rows = con.execute("SELECT f.id, f.name, d.pieces FROM documents d "
+                       "JOIN files f ON f.id = d.file_id").fetchall()
+    for file_id, name, saved in rows:
+        share = len(found & set(json.loads(saved))) / len(found)
+        if share >= 0.2:
+            matches.append({"id": file_id, "name": name,
+                            "overlap": round(share, 2),
+                            "allowed": permissions(con, file_id)})
+    con.close()
+    return {"matches": matches}
