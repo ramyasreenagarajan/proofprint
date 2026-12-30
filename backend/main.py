@@ -132,3 +132,77 @@ def me(token: str = Form()):
         raise HTTPException(404, "Unknown link")
     return {"name": row[0],
             "choices": {p: bool(v) for p, v in zip(PERMS, row[1:])}}
+
+HOME = """<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProofPrint</title>
+<body style="font-family:sans-serif;max-width:520px;margin:40px auto;padding:0 16px">
+<h1>ProofPrint</h1>
+
+<h2>Register a photo</h2>
+<form id="register">
+<p><input type="file" name="file" accept="image/*" required></p>
+<p><label>People in it <input type="number" name="people" value="1" min="1" max="20"></label></p>
+<button>Register</button>
+</form>
+<div id="links"></div>
+
+<h2>Check a photo</h2>
+<form id="check">
+<p><input type="file" name="file" accept="image/*" required></p>
+<button>Check</button>
+</form>
+<div id="result"></div>
+
+<script>
+function line(box, text) {
+  const p = document.createElement("p");
+  p.textContent = text;
+  box.appendChild(p);
+  return p;
+}
+
+function handle(id, url, boxId, show) {
+  document.getElementById(id).onsubmit = async e => {
+    e.preventDefault();
+    const box = document.getElementById(boxId);
+    box.textContent = "Working...";
+    try {
+      const r = await fetch(url, {method: "POST", body: new FormData(e.target)});
+      const data = await r.json();
+      box.textContent = "";
+      if (!r.ok) line(box, typeof data.detail === "string" ? data.detail : "Invalid input");
+      else show(box, data);
+    } catch (err) {
+      box.textContent = "Something went wrong. Is the server running?";
+    }
+  };
+}
+
+handle("register", "/register", "links", (box, data) => {
+  line(box, "Send one private link to each person:");
+  data.links.forEach((url, i) => {
+    const a = document.createElement("a");
+    a.href = url;
+    a.target = "_blank";
+    a.textContent = "Link for person " + (i + 1);
+    line(box, "").appendChild(a);
+  });
+});
+
+handle("check", "/check", "result", (box, data) => {
+  if (!data.matches.length) {
+    line(box, "No match found. This does not mean you have permission.");
+  }
+  for (const m of data.matches) {
+    line(box, "Match: " + m.name);
+    for (const [perm, ok] of Object.entries(m.allowed)) {
+      line(box, perm.replace("_", " ") + ": " + (ok ? "allowed" : "not allowed"));
+    }
+  }
+});
+</script>"""
+
+@app.get("/", response_class=HTMLResponse)
+def home():
+    return HOME
