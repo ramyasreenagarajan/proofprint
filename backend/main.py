@@ -151,17 +151,17 @@ HOME = """<!doctype html>
 <body style="font-family:sans-serif;max-width:520px;margin:40px auto;padding:0 16px">
 <h1>ProofPrint</h1>
 
-<h2>Register a photo</h2>
+<h2>Register a file</h2>
 <form id="register">
-<p><input type="file" name="file" accept="image/*" required></p>
+<p><input type="file" name="file" accept="image/*,.txt,.pdf,.docx" required></p>
 <p><label>People in it <input type="number" name="people" value="1" min="1" max="20"></label></p>
 <button>Register</button>
 </form>
 <div id="links"></div>
 
-<h2>Check a photo</h2>
+<h2>Check a file</h2>
 <form id="check">
-<p><input type="file" name="file" accept="image/*" required></p>
+<p><input type="file" name="file" accept="image/*,.txt,.pdf,.docx" required></p>
 <button>Check</button>
 </form>
 <div id="result"></div>
@@ -173,6 +173,10 @@ function line(box, text) {
   box.appendChild(p);
   return p;
 }
+function pick(url, form) {
+  const name = form.elements.file.files[0].name.toLowerCase();
+  return /[.](txt|pdf|docx)$/.test(name) ? url + "-doc" : url;
+}
 
 function handle(id, url, boxId, show) {
   document.getElementById(id).onsubmit = async e => {
@@ -180,7 +184,7 @@ function handle(id, url, boxId, show) {
     const box = document.getElementById(boxId);
     box.textContent = "Working...";
     try {
-      const r = await fetch(url, {method: "POST", body: new FormData(e.target)});
+      const r = await fetch(pick(url, e.target), {method: "POST", body: new FormData(e.target)});
       const data = await r.json();
       box.textContent = "";
       if (!r.ok) line(box, typeof data.detail === "string" ? data.detail : "Invalid input");
