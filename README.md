@@ -29,3 +29,4 @@ Images only: register, private consent links, group consent, withdrawal, and a b
 - Edited copies may get past the duplicate block.
 - Whoever registers first is trusted and sees every link, so identity is not proven.
 - Runs locally only.
+- Consent history detects simple edits, but not removal of the newest entries or a full rebuild by someone with database access.

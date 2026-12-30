@@ -2,6 +2,7 @@ import hashlib, secrets, sqlite3
 from fastapi import FastAPI, Form, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 from matcher import fingerprint, distance
+import history
 
 app = FastAPI()
 THRESHOLD = 10
@@ -53,16 +54,27 @@ def register(file: UploadFile, people: int = Form(1, ge=1, le=20)):
 def consent(token: str = Form(), view: bool = Form(False),
             repost: bool = Form(False), ai_edit: bool = Form(False),
             ai_training: bool = Form(False)):
+    person = digest(token)
     con = db()
     with con:
         cur = con.execute(
             "UPDATE people SET view=?, repost=?, ai_edit=?, ai_training=? "
             "WHERE token=?",
-            (view, repost, ai_edit, ai_training, digest(token)))
+            (view, repost, ai_edit, ai_training, person))
+        if cur.rowcount:
+            history.record(con, person,
+                           [view, repost, ai_edit, ai_training])
     con.close()
     if cur.rowcount == 0:
         raise HTTPException(404, "Unknown token")
     return {"saved": True}
+
+@app.get("/history/verify")
+def verify_history():
+    con = db()
+    result = history.verify(con)
+    con.close()
+    return result
 
 @app.post("/check")
 def check(file: UploadFile):
